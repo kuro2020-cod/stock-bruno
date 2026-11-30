@@ -1,11 +1,8 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { movimientosAPI } from '../../services/api'
-import { ArrowDownCircle, ArrowUpCircle, RotateCcw, Search, ArrowLeft, Truck } from 'lucide-react'
-import {
-  parsePagosDesglose,
-  consolidarPromosEnMovimientos
-} from '../../utils/movimientosPromo'
+import { movimientosAPI, ventasAPI } from '../../services/api'
+import { Search, ArrowLeft, ChevronDown } from 'lucide-react'
+import { parsePagosDesglose } from '../../utils/movimientosPromo'
 import { addDaysISO, hoyLocalISO } from '../../utils/fechas'
 
 const hoyISO = hoyLocalISO
@@ -49,6 +46,47 @@ function movimientoCoincideFiltroMetodo(m, filtro) {
   return m.metodo_pago === filtro
 }
 
+function esLineaVenta(m) {
+  return m?.tipo === 'salida' && Boolean(m.metodo_pago || m.venta_grupo_id)
+}
+
+function claveTiempo(m) {
+  const t = new Date(m.fecha).getTime()
+  return `${Number.isFinite(t) ? t : m.fecha}|${m.usuario || ''}`
+}
+
+function agruparMovimientos(lista) {
+  const tiempoAGrupo = new Map()
+  for (const m of lista) {
+    if (!esLineaVenta(m) || !m.venta_grupo_id) continue
+    const k = claveTiempo(m)
+    if (!tiempoAGrupo.has(k)) tiempoAGrupo.set(k, String(m.venta_grupo_id))
+  }
+  const grupos = new Map()
+  const orden = []
+  for (const m of lista) {
+    if (!esLineaVenta(m)) {
+      orden.push({ tipo: 'mov', id: `m-${m.id}`, fecha: m.fecha, mov: m })
+      continue
+    }
+    const key = String(m.venta_grupo_id || tiempoAGrupo.get(claveTiempo(m)) || claveTiempo(m))
+    let fila = grupos.get(key)
+    if (!fila) {
+      fila = { tipo: 'venta', id: `v-${key}`, fecha: m.fecha, lineas: [] }
+      grupos.set(key, fila)
+      orden.push(fila)
+    }
+    fila.lineas.push(m)
+  }
+  for (const fila of orden) {
+    if (fila.tipo !== 'venta') continue
+    fila.lineas.sort((a, b) => Number(a.id) - Number(b.id))
+    fila.numero = fila.lineas.reduce((min, l) => Math.min(min, Number(l.id)), Infinity)
+    fila.usuario = fila.lineas.find((l) => l.usuario)?.usuario || 'Sistema'
+  }
+  return orden
+}
+
 const MovimientosRegistro = () => {
   const [movimientos, setMovimientos] = useState([])
   const [movimientosFiltrados, setMovimientosFiltrados] = useState([])
@@ -59,7 +97,9 @@ const MovimientosRegistro = () => {
   const [fechaDesde, setFechaDesde] = useState(() => addDaysISO(hoyISO(), -14))
   const [fechaHasta, setFechaHasta] = useState(() => hoyISO())
   const [currentPage, setCurrentPage] = useState(1)
-  const itemsPerPage = 10
+  const [abiertas, setAbiertas] = useState(() => new Set())
+  const [anulandoId, setAnulandoId] = useState(null)
+  const itemsPerPage = 12
 
   useEffect(() => {
     loadMovimientos()
@@ -77,7 +117,6 @@ const MovimientosRegistro = () => {
     try {
       const response = await movimientosAPI.getAll({ limit: 100000 })
       setMovimientos(response.data)
-      setMovimientosFiltrados(response.data)
     } catch (error) {
       console.error('Error al cargar movimientos:', error)
     } finally {
@@ -85,27 +124,18 @@ const MovimientosRegistro = () => {
     }
   }
 
+  const lineaCoincideBusqueda = (m, term) =>
+    m.producto_nombre?.toLowerCase().includes(term) ||
+    m.producto_codigo?.toLowerCase().includes(term) ||
+    m.promo_nombre?.toLowerCase().includes(term) ||
+    m.motivo?.toLowerCase().includes(term) ||
+    m.usuario?.toLowerCase().includes(term)
+
   const filtrarMovimientos = () => {
     let filtrados = [...movimientos]
 
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase()
-      filtrados = filtrados.filter(
-        (m) =>
-          m.producto_nombre?.toLowerCase().includes(term) ||
-          m.producto_codigo?.toLowerCase().includes(term) ||
-          m.promo_nombre?.toLowerCase().includes(term) ||
-          m.motivo?.toLowerCase().includes(term) ||
-          m.usuario?.toLowerCase().includes(term)
-      )
-    }
-
     if (filterTipo !== 'todos') {
       filtrados = filtrados.filter((m) => m.tipo === filterTipo)
-    }
-
-    if (filterMetodoPago !== 'todos') {
-      filtrados = filtrados.filter((m) => movimientoCoincideFiltroMetodo(m, filterMetodoPago))
     }
 
     if (fechaDesde) {
@@ -117,7 +147,29 @@ const MovimientosRegistro = () => {
       filtrados = filtrados.filter((m) => new Date(m.fecha) <= hasta)
     }
 
-    setMovimientosFiltrados(consolidarPromosEnMovimientos(filtrados))
+    let filas = agruparMovimientos(filtrados)
+    if (filterMetodoPago !== 'todos') {
+      filas = filas.filter((fila) =>
+        fila.tipo === 'venta'
+          ? fila.lineas.some((m) => movimientoCoincideFiltroMetodo(m, filterMetodoPago))
+          : movimientoCoincideFiltroMetodo(fila.mov, filterMetodoPago)
+      )
+    }
+    if (searchTerm) {
+      const term = searchTerm.toLowerCase()
+      filas = filas.filter((fila) => {
+        if (fila.tipo === 'venta') {
+          const digits = term.replace(/\D/g, '')
+          const buscaNumero = /^\d+$/.test(term) || /^venta\b/.test(term)
+          if (buscaNumero && digits && String(fila.numero).includes(digits)) return true
+          if (term.startsWith('venta') && `venta ${fila.numero}`.includes(term)) return true
+          return fila.lineas.some((m) => lineaCoincideBusqueda(m, term))
+        }
+        return lineaCoincideBusqueda(fila.mov, term)
+      })
+    }
+
+    setMovimientosFiltrados(filas)
   }
 
   const totalPages = Math.max(1, Math.ceil(movimientosFiltrados.length / itemsPerPage))
@@ -130,23 +182,6 @@ const MovimientosRegistro = () => {
       setCurrentPage(totalPages)
     }
   }, [currentPage, totalPages])
-
-  const getTipoIcon = (tipo) => {
-    switch (tipo) {
-      case 'entrada':
-        return <ArrowDownCircle className="text-green-600" size={20} />
-      case 'salida':
-        return <ArrowUpCircle className="text-red-600" size={20} />
-      case 'baja':
-        return <ArrowUpCircle className="text-rose-700" size={20} />
-      case 'ajuste':
-        return <RotateCcw className="text-brand-600" size={20} />
-      case 'pago_proveedor':
-        return <Truck className="text-orange-600" size={20} />
-      default:
-        return null
-    }
-  }
 
   const getTipoColor = (tipo) => {
     switch (tipo) {
@@ -240,6 +275,67 @@ const MovimientosRegistro = () => {
   const fmtImporte = (n) =>
     `$${Math.abs(n).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
+  const totalVenta = (fila) =>
+    fila.lineas.reduce((s, m) => {
+      const imp = importeSalida(m)
+      return s + (imp == null || Number.isNaN(imp) ? 0 : imp)
+    }, 0)
+
+  const metodoVenta = (fila) => {
+    const desglose = {}
+    let mixto = false
+    for (const m of fila.lineas) {
+      const p = parsePagosDesglose(m)
+      if (p && typeof p === 'object') {
+        mixto = true
+        for (const [k, v] of Object.entries(p)) {
+          desglose[k] = (desglose[k] || 0) + Number(v || 0)
+        }
+      }
+    }
+    if (mixto && Object.values(desglose).some((v) => v > 0)) {
+      return textoMetodoPago({ metodo_pago: 'mixto', pagos_desglose: desglose, motivo: fila.lineas[0]?.motivo })
+    }
+    return textoMetodoPago(fila.lineas[0] || {})
+  }
+
+  const anularVenta = async (fila) => {
+    if (anulandoId) return
+    const ok = window.confirm(
+      `¿Anular VENTA Nº ${fila.numero}?\n\nEl stock de los productos vuelve a sumarse.\nSi se pagó en efectivo, ese importe sale de la caja.`
+    )
+    if (!ok) return
+    setAnulandoId(fila.id)
+    try {
+      const ids = fila.lineas.map((l) => l.id)
+      const { data } = await ventasAPI.anular(ids)
+      const ef = Number(data?.efectivo || 0)
+      const partes = ['Venta anulada. El stock volvió.']
+      if (Math.abs(ef) > 0.009) {
+        partes.push(`Se descontaron ${fmtImporte(ef)} de efectivo en la caja.`)
+      } else {
+        partes.push('Esta venta no había sumado efectivo, así que el efectivo de la caja no cambia.')
+      }
+      if (data?.fiadoAnulado) partes.push('Se anuló el fiado pendiente.')
+      alert(partes.join('\n'))
+      const quitados = new Set((data?.ids || ids).map(Number))
+      setMovimientos((prev) => prev.filter((m) => !quitados.has(Number(m.id))))
+    } catch (error) {
+      alert(error.response?.data?.error || 'No se pudo anular la venta')
+    } finally {
+      setAnulandoId(null)
+    }
+  }
+
+  const toggleVenta = (id) => {
+    setAbiertas((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
   const formatDate = (dateString) => {
     const date = new Date(dateString)
     return date.toLocaleString('es-ES', {
@@ -279,7 +375,7 @@ const MovimientosRegistro = () => {
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={20} />
               <input
                 type="text"
-                placeholder="Buscar por producto, proveedor, código, motivo o usuario..."
+                placeholder="Buscar por venta, producto, proveedor, código, motivo o usuario..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-transparent"
@@ -340,9 +436,9 @@ const MovimientosRegistro = () => {
             />
           </div>
         </div>
-        {movimientosFiltrados.length !== movimientos.length && (
+        {(searchTerm || filterTipo !== 'todos' || filterMetodoPago !== 'todos') && (
           <div className="mt-3 text-sm text-gray-600">
-            Mostrando {movimientosFiltrados.length} de {movimientos.length} movimientos
+            Mostrando {movimientosFiltrados.length} registros
           </div>
         )}
       </div>
@@ -362,94 +458,161 @@ const MovimientosRegistro = () => {
               <thead className="bg-gray-50 sticky top-0 z-10">
                 <tr>
                   <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fecha</th>
-                  <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Producto</th>
-                  <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase hidden md:table-cell">Código</th>
-                  <th className="px-3 sm:px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase">Tipo</th>
-                  <th className="px-3 sm:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase hidden sm:table-cell">Cantidad</th>
-                  <th className="px-3 sm:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase hidden lg:table-cell">P. venta</th>
-                  <th className="px-3 sm:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Importe</th>
-                  <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase hidden xl:table-cell">Motivo</th>
-                  <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase hidden md:table-cell">Metodo de pago</th>
+                  <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Detalle</th>
+                  <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase hidden md:table-cell">Método de pago</th>
+                  <th className="px-3 sm:px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Total</th>
                   <th className="px-3 sm:px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase hidden lg:table-cell">Usuario</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">
-                {movimientosPaginados.map((movimiento) => (
-                  <tr key={movimiento.id} className="hover:bg-gray-50">
-                    <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-900">
-                      {formatDate(movimiento.fecha)}
-                    </td>
-                    <td className="px-3 sm:px-6 py-3 sm:py-4 text-sm font-medium text-gray-900">
-                      {movimiento.tipo === 'pago_proveedor' ? (
-                        <span title="Proveedor">{movimiento.producto_nombre}</span>
-                      ) : movimiento._esPromoAgrupada ? (
-                        <span>
-                          <span className="inline-flex items-center px-1.5 py-0.5 mr-1.5 rounded text-[10px] font-bold uppercase tracking-wide bg-violet-100 text-violet-800">
-                            Promo
-                          </span>
-                          {movimiento.producto_nombre}
-                        </span>
-                      ) : (
-                        movimiento.producto_nombre
-                      )}
-                    </td>
-                    <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-500 hidden md:table-cell">
-                      {movimiento.tipo === 'pago_proveedor' ? '—' : movimiento.producto_codigo || '-'}
-                    </td>
-                    <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-center">
-                      <div className="flex items-center justify-center space-x-2">
-                        {getTipoIcon(movimiento.tipo)}
-                        <span
-                          className={`px-2 py-1 rounded-full text-xs font-medium ${getTipoColor(movimiento.tipo)}`}
+                {movimientosPaginados.map((fila) => {
+                  if (fila.tipo === 'venta') {
+                    const abierta = abiertas.has(fila.id)
+                    const total = totalVenta(fila)
+                    const metodo = metodoVenta(fila)
+                    return (
+                      <Fragment key={fila.id}>
+                        <tr
+                          className="hover:bg-sky-50 cursor-pointer"
+                          onClick={() => toggleVenta(fila.id)}
                         >
+                          <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-900">
+                            {formatDate(fila.fecha)}
+                          </td>
+                          <td className="px-3 sm:px-6 py-3 sm:py-4 text-sm text-gray-900">
+                            <span className="inline-flex items-center gap-2 font-semibold">
+                              <ChevronDown
+                                size={16}
+                                className={`text-sky-700 transition-transform ${abierta ? 'rotate-180' : ''}`}
+                              />
+                              {fila.lineas.every((l) => l.metodo_pago === 'uso_negocio')
+                                ? `USO NEGOCIO Nº ${fila.numero}`
+                                : `VENTA Nº ${fila.numero}`}
+                            </span>
+                            <span className="block text-xs text-gray-500 mt-0.5">
+                              {fila.lineas.length} {fila.lineas.length === 1 ? 'producto' : 'productos'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                anularVenta(fila)
+                              }}
+                              disabled={anulandoId === fila.id}
+                              className="mt-2 inline-flex px-3 py-1.5 text-xs font-bold tracking-wide uppercase rounded-lg border border-red-300 text-red-700 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              {anulandoId === fila.id ? 'Anulando…' : 'Anular venta'}
+                            </button>
+                          </td>
+                          <td className="px-3 sm:px-6 py-3 sm:py-4 text-sm text-gray-600 hidden md:table-cell max-w-[16rem]">
+                            <span className="line-clamp-2">{metodo}</span>
+                          </td>
+                          <td
+                            className={`px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-right text-sm font-semibold ${
+                              total < 0 ? 'text-red-700' : 'text-gray-900'
+                            }`}
+                          >
+                            {total < 0 ? '-' : ''}
+                            {fmtImporte(total)}
+                          </td>
+                          <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-500 hidden lg:table-cell">
+                            {fila.usuario}
+                          </td>
+                        </tr>
+                        {abierta && (
+                          <tr className="bg-sky-50/60">
+                            <td colSpan={5} className="px-3 sm:px-6 py-3">
+                              <div className="rounded-lg border border-sky-100 bg-white overflow-hidden">
+                                <div className="px-3 py-2 text-xs text-gray-600 border-b border-sky-100 md:hidden">
+                                  {metodo} · {fila.usuario}
+                                </div>
+                                <table className="min-w-full">
+                                  <thead>
+                                    <tr className="text-left text-[11px] uppercase text-gray-500">
+                                      <th className="px-3 py-2">Producto</th>
+                                      <th className="px-3 py-2 hidden sm:table-cell">Código</th>
+                                      <th className="px-3 py-2 text-right">Cantidad</th>
+                                      <th className="px-3 py-2 text-right hidden sm:table-cell">P. unit.</th>
+                                      <th className="px-3 py-2 text-right">Importe</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {fila.lineas.map((m) => {
+                                      const imp = importeSalida(m)
+                                      return (
+                                        <tr key={m.id} className="border-t border-gray-100 text-sm">
+                                          <td className="px-3 py-2 text-gray-900">
+                                            {m.promo_nombre ? (
+                                              <span className="inline-flex items-center px-1.5 py-0.5 mr-1.5 rounded text-[10px] font-bold uppercase bg-violet-100 text-violet-800">
+                                                {m.promo_nombre}
+                                              </span>
+                                            ) : null}
+                                            {m.producto_nombre}
+                                          </td>
+                                          <td className="px-3 py-2 text-gray-500 hidden sm:table-cell">
+                                            {m.producto_codigo || '—'}
+                                          </td>
+                                          <td className="px-3 py-2 text-right text-gray-900">
+                                            {Number(m.cantidad).toLocaleString('es-ES', {
+                                              minimumFractionDigits: 0,
+                                              maximumFractionDigits: 3
+                                            })}
+                                          </td>
+                                          <td className="px-3 py-2 text-right text-gray-600 hidden sm:table-cell">
+                                            {precioVentaMov(m) != null ? fmtImporte(precioVentaMov(m)) : '—'}
+                                          </td>
+                                          <td className={`px-3 py-2 text-right font-medium ${imp != null && imp < 0 ? 'text-red-700' : 'text-gray-900'}`}>
+                                            {imp != null ? `${imp < 0 ? '-' : ''}${fmtImporte(imp)}` : '—'}
+                                          </td>
+                                        </tr>
+                                      )
+                                    })}
+                                  </tbody>
+                                </table>
+                                <div className="flex flex-wrap justify-between gap-2 px-3 py-2 border-t border-sky-100 text-sm">
+                                  <span className="text-gray-600">{metodo}</span>
+                                  <span className="font-semibold text-gray-900">
+                                    Total {total < 0 ? '-' : ''}
+                                    {fmtImporte(total)}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    )
+                  }
+                  const movimiento = fila.mov
+                  const imp = importeSalida(movimiento)
+                  return (
+                    <tr key={fila.id} className="hover:bg-gray-50">
+                      <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-900">
+                        {formatDate(movimiento.fecha)}
+                      </td>
+                      <td className="px-3 sm:px-6 py-3 sm:py-4 text-sm text-gray-900">
+                        <span className="font-medium">{movimiento.producto_nombre}</span>
+                        <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-medium ${getTipoColor(movimiento.tipo)}`}>
                           {etiquetaTipo(movimiento.tipo, movimiento)}
                         </span>
-                      </div>
-                    </td>
-                    <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-right text-sm font-medium text-gray-900 hidden sm:table-cell">
-                      {movimiento.tipo === 'pago_proveedor' ? (
-                        '—'
-                      ) : (
-                        <>
-                          {movimiento.tipo === 'entrada' ? '+' : movimiento.tipo === 'salida' || movimiento.tipo === 'baja' ? '-' : ''}
-                          {Number(movimiento.cantidad).toLocaleString('es-ES', {
-                            minimumFractionDigits: 0,
-                            maximumFractionDigits: 3
-                          })}
-                        </>
-                      )}
-                    </td>
-                    <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-right text-sm text-gray-600 hidden lg:table-cell">
-                      {precioVentaMov(movimiento) != null
-                        ? `$${precioVentaMov(movimiento).toLocaleString('es-ES', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2
-                          })}`
-                        : '—'}
-                    </td>
-                    <td
-                      className={`px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-right text-sm font-medium ${
-                        importeSalida(movimiento) != null && importeSalida(movimiento) < 0
-                          ? 'text-red-700'
-                          : 'text-gray-800'
-                      }`}
-                    >
-                      {importeSalida(movimiento) != null
-                        ? `${importeSalida(movimiento) < 0 ? '-' : ''}${fmtImporte(importeSalida(movimiento))}`
-                        : '—'}
-                    </td>
-                    <td className="px-3 sm:px-6 py-3 sm:py-4 text-sm text-gray-500 hidden xl:table-cell">{movimiento.motivo || '-'}</td>
-                    <td
-                      className="px-3 sm:px-6 py-3 sm:py-4 text-sm text-gray-600 max-w-[16rem] hidden md:table-cell"
-                      title={textoMetodoPago(movimiento)}
-                    >
-                      <span className="line-clamp-2">{textoMetodoPago(movimiento)}</span>
-                    </td>
-                    <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-500 hidden lg:table-cell">
-                      {movimiento.usuario || 'Sistema'}
-                    </td>
-                  </tr>
-                ))}
+                        <span className="block text-xs text-gray-500 mt-0.5">
+                          {movimiento.tipo === 'pago_proveedor'
+                            ? movimiento.motivo || 'Pago a proveedor'
+                            : `${movimiento.tipo === 'entrada' ? '+' : movimiento.tipo === 'salida' || movimiento.tipo === 'baja' ? '-' : ''}${Number(movimiento.cantidad).toLocaleString('es-ES', { maximumFractionDigits: 3 })} · ${movimiento.producto_codigo || 'sin código'}`}
+                        </span>
+                      </td>
+                      <td className="px-3 sm:px-6 py-3 sm:py-4 text-sm text-gray-500 hidden md:table-cell">
+                        {textoMetodoPago(movimiento)}
+                      </td>
+                      <td className={`px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-right text-sm font-medium ${imp != null && imp < 0 ? 'text-red-700' : 'text-gray-800'}`}>
+                        {imp != null ? `${imp < 0 ? '-' : ''}${fmtImporte(imp)}` : '—'}
+                      </td>
+                      <td className="px-3 sm:px-6 py-3 sm:py-4 whitespace-nowrap text-sm text-gray-500 hidden lg:table-cell">
+                        {movimiento.usuario || 'Sistema'}
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -457,7 +620,7 @@ const MovimientosRegistro = () => {
             <p className="text-sm text-gray-600">
               Mostrando {movimientosFiltrados.length === 0 ? 0 : startIndex + 1} a{' '}
               {Math.min(startIndex + itemsPerPage, movimientosFiltrados.length)} de {movimientosFiltrados.length}{' '}
-              movimientos
+              registros
             </p>
             <div className="flex items-center gap-2">
               <button

@@ -1,6 +1,9 @@
 import db from '../database/db.js';
 import { getContadorCafeMaquinaMes } from '../services/cafeMaquina.js';
 import { Fiado } from './Fiado.js';
+import { AperturaCaja } from './AperturaCaja.js';
+import { esRolAdmin } from '../utils/roles.js';
+import { aliasesUsuario } from '../utils/usuarioAliases.js';
 import crypto from 'crypto';
 
 const round4 = (n) => Math.round(Number(n) * 10000) / 10000;
@@ -528,7 +531,7 @@ export class Venta {
             pagosObj ? JSON.stringify(pagosObj) : null,
             d.promo_id,
             d.promo_nombre,
-            d.promo_id ? ventaGrupoId : null,
+            ventaGrupoId,
             d.promo_id ? d.promo_unidades : null
           ]
         );
@@ -604,5 +607,347 @@ export class Venta {
     }
 
     return result;
+  }
+
+  /**
+   * Anula una venta del turno abierto: devuelve el stock y quita la venta
+   * de la caja, así el efectivo (y el resto de los medios) deja de sumar.
+   */
+  static async anular({ movimientoIds, authUser }) {
+    const idsPedidos = [
+      ...new Set(
+        (Array.isArray(movimientoIds) ? movimientoIds : [])
+          .map((n) => Number(n))
+          .filter((n) => Number.isInteger(n) && n > 0)
+      )
+    ];
+    if (!idsPedidos.length) {
+      throw new Error('No se indicó la venta a anular');
+    }
+
+    const rol = String(authUser?.rol || '').toUpperCase();
+    if (rol !== 'USER' && !esRolAdmin(rol)) {
+      throw new Error('No podés anular ventas');
+    }
+
+    return db.transaction(async (tx) => {
+      let lineas = await tx.all(
+        `
+        SELECT id, producto_id, tipo, cantidad, precio_unitario, metodo_pago, pagos_desglose,
+               venta_grupo_id, fecha, usuario
+        FROM movimientos
+        WHERE id = ANY(?::int[])
+        FOR UPDATE
+      `,
+        [idsPedidos]
+      );
+
+      if (lineas.length !== idsPedidos.length) {
+        throw new Error('No se encontró la venta. Puede que ya esté anulada.');
+      }
+      if (lineas.some((l) => l.tipo !== 'salida')) {
+        throw new Error('Solo se pueden anular ventas');
+      }
+
+      const grupos = [...new Set(lineas.map((l) => l.venta_grupo_id).filter(Boolean).map(String))];
+      if (grupos.length > 1) {
+        throw new Error('Esas líneas no son de la misma venta');
+      }
+
+      if (grupos.length === 1) {
+        lineas = await tx.all(
+          `
+          SELECT id, producto_id, tipo, cantidad, precio_unitario, metodo_pago, pagos_desglose,
+                 venta_grupo_id, fecha, usuario
+          FROM movimientos
+          WHERE venta_grupo_id = ?::uuid
+            AND tipo = 'salida'
+          FOR UPDATE
+        `,
+          [grupos[0]]
+        );
+      } else {
+        const fecha = lineas[0].fecha;
+        const usuario = lineas[0].usuario;
+        const misma =
+          lineas.every(
+            (l) =>
+              new Date(l.fecha).getTime() === new Date(fecha).getTime() &&
+              String(l.usuario || '') === String(usuario || '')
+          );
+        if (!misma) {
+          throw new Error('Esas líneas no son de la misma venta');
+        }
+      }
+
+      if (!lineas.length) {
+        throw new Error('No se encontró la venta. Puede que ya esté anulada.');
+      }
+
+      if (rol === 'USER') {
+        const aliases = new Set(aliasesUsuario(authUser).map((a) => a.toLowerCase()));
+        const ajena = lineas.some(
+          (l) => !aliases.has(String(l.usuario || '').trim().toLowerCase())
+        );
+        if (ajena) {
+          throw new Error('Solo podés anular tus propias ventas');
+        }
+      }
+
+      const vendedor = await tx.get(
+        `
+        SELECT id, rol
+        FROM usuario
+        WHERE LOWER(TRIM(CONCAT(apellido, ', ', nombre))) = LOWER(TRIM(?))
+           OR LOWER(TRIM(usuario)) = LOWER(TRIM(?))
+        ORDER BY id ASC
+        LIMIT 1
+      `,
+        [lineas[0].usuario || '', lineas[0].usuario || '']
+      );
+
+      await assertVentaEnTurnoAbierto(lineas[0].fecha, vendedor);
+
+      const ids = lineas.map((l) => Number(l.id));
+      const fiados = await tx.all(
+        `
+        SELECT id, estado, movimiento_ids
+        FROM fiados
+        WHERE jsonb_typeof(movimiento_ids) = 'array'
+          AND EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(movimiento_ids) elem
+            WHERE (
+              CASE
+                WHEN jsonb_typeof(elem) = 'number' THEN (elem::text)::int
+                WHEN jsonb_typeof(elem) = 'string' AND (elem #>> '{}') ~ '^[0-9]+$'
+                  THEN (elem #>> '{}')::int
+                ELSE NULL
+              END
+            ) = ANY(?::int[])
+          )
+        FOR UPDATE
+      `,
+        [ids]
+      );
+
+      for (const f of fiados) {
+        if (String(f.estado) !== 'pendiente') {
+          throw new Error('No se puede anular: el fiado de esta venta ya fue cobrado');
+        }
+        const idsFiado = idsDesdeJson(f.movimiento_ids);
+        const ajeno = idsFiado.some((id) => !ids.includes(id));
+        if (ajeno) {
+          throw new Error('No se puede anular: el fiado de esta venta incluye otros movimientos');
+        }
+      }
+
+      if (fiados.length) {
+        await tx.run(`DELETE FROM fiados WHERE id = ANY(?::int[])`, [fiados.map((f) => Number(f.id))]);
+      }
+
+      const idsProducto = [...new Set(lineas.map((l) => Number(l.producto_id)))];
+      const productos = idsProducto.length
+        ? await tx.all(
+            `SELECT id, nombre, codigo FROM productos WHERE id = ANY(?::int[])`,
+            [idsProducto]
+          )
+        : [];
+      const productoPorId = new Map(productos.map((p) => [Number(p.id), p]));
+      const detalleLineas = lineas.map((l) => {
+        const prod = productoPorId.get(Number(l.producto_id));
+        return {
+          producto: prod?.nombre || 'Producto',
+          codigo: prod?.codigo || null,
+          cantidad: Number(l.cantidad || 0),
+          precio: l.precio_unitario != null && l.precio_unitario !== '' ? Number(l.precio_unitario) : null,
+          importe: round2(Number(l.cantidad || 0) * Number(l.precio_unitario || 0))
+        };
+      });
+      const numero = ids.reduce((min, id) => Math.min(min, id), Infinity);
+      const efectivo = efectivoDeLineas(lineas);
+      await tx.run(
+        `
+        INSERT INTO ventas_anuladas (
+          numero, venta_fecha, anulado_por, usuario_id, vendedor, vendedor_usuario_id,
+          metodo, total, efectivo, fiado_anulado, lineas
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSONB))
+      `,
+        [
+          numero,
+          lineas[0].fecha,
+          etiquetaVendedor(authUser),
+          authUser?.id ?? null,
+          lineas[0].usuario || null,
+          vendedor?.id ?? null,
+          textoMetodoLineas(lineas),
+          totalDeLineas(lineas),
+          efectivo,
+          fiados.length > 0,
+          JSON.stringify(detalleLineas)
+        ]
+      );
+
+      const qtyPorProducto = new Map();
+      for (const l of lineas) {
+        const pid = Number(l.producto_id);
+        qtyPorProducto.set(pid, (qtyPorProducto.get(pid) || 0) + Number(l.cantidad || 0));
+      }
+      for (const pid of [...qtyPorProducto.keys()].sort((a, b) => a - b)) {
+        const prod = await tx.get(
+          `SELECT id, no_controla_stock FROM productos WHERE id = ? FOR UPDATE`,
+          [pid]
+        );
+        if (!prod || prod.no_controla_stock) continue;
+        await tx.run(
+          `
+          UPDATE productos
+          SET stock_actual = stock_actual + ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `,
+          [qtyPorProducto.get(pid), pid]
+        );
+      }
+
+      await tx.run(`DELETE FROM movimientos WHERE id = ANY(?::int[])`, [ids]);
+
+      return {
+        ids,
+        numero,
+        efectivo,
+        fiadoAnulado: fiados.length > 0,
+        lineas: lineas.length
+      };
+    });
+  }
+}
+
+function idsDesdeJson(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0);
+}
+
+function desgloseDe(m) {
+  let p = m?.pagos_desglose;
+  if (!p) return null;
+  if (typeof p === 'string') {
+    try {
+      p = JSON.parse(p);
+    } catch {
+      return null;
+    }
+  }
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  return p;
+}
+
+const ETIQUETA_METODO = {
+  efectivo: 'Efectivo',
+  transferencia: 'Transferencia',
+  tarjeta: 'Tarjeta',
+  fiado: 'Fiado',
+  uso_negocio: 'Uso en el negocio'
+};
+
+function etiquetaMetodo(k) {
+  const key = String(k || '').toLowerCase();
+  return ETIQUETA_METODO[key] || (key ? key : 'Sin definir');
+}
+
+function totalDeLineas(lineas) {
+  let n = 0;
+  for (const m of lineas) {
+    const p = desgloseDe(m);
+    const valores = p ? Object.values(p).map(Number).filter((v) => Number.isFinite(v) && v > 0) : [];
+    if (valores.length) n += valores.reduce((s, v) => s + v, 0);
+    else n += Number(m.cantidad || 0) * Number(m.precio_unitario || 0);
+  }
+  return round2(n);
+}
+
+function textoMetodoLineas(lineas) {
+  const desglose = {};
+  let mixto = false;
+  for (const m of lineas) {
+    const p = desgloseDe(m);
+    if (p && Object.values(p).some((v) => Number(v) > 0)) {
+      mixto = true;
+      for (const [k, v] of Object.entries(p)) {
+        desglose[k] = (desglose[k] || 0) + Number(v || 0);
+      }
+    }
+  }
+  if (mixto) {
+    const parts = Object.entries(desglose)
+      .filter(([, v]) => v > 0.0001)
+      .map(([k, v]) => `${etiquetaMetodo(k)} $${round2(v).toFixed(2)}`);
+    return parts.length ? `Mixto (${parts.join(' · ')})` : 'Mixto';
+  }
+  return etiquetaMetodo(lineas[0]?.metodo_pago);
+}
+
+function efectivoDeLineas(lineas) {
+  let n = 0;
+  for (const m of lineas) {
+    const p = desgloseDe(m);
+    const tieneDesglose = p && Object.values(p).some((v) => Number(v) > 0);
+    if (tieneDesglose) {
+      n += Number(p.efectivo || 0);
+    } else if (String(m.metodo_pago || '').toLowerCase() === 'efectivo') {
+      n += Number(m.cantidad || 0) * Number(m.precio_unitario || 0);
+    }
+  }
+  return round2(n);
+}
+
+async function assertVentaEnTurnoAbierto(ventaFecha, vendedor) {
+  const esUser = String(vendedor?.rol || '').toUpperCase() === 'USER';
+  const apertura = esUser
+    ? await AperturaCaja.getAbierta(vendedor.id)
+    : await AperturaCaja.getAbierta();
+
+  if (!apertura) {
+    throw new Error(
+      'No hay una caja abierta. Solo se puede anular una venta del turno en curso, para que el efectivo vuelva a bajar.'
+    );
+  }
+
+  const ventaTs = new Date(ventaFecha).getTime();
+  const aperturaTs = new Date(apertura.created_at).getTime();
+  if (!Number.isFinite(ventaTs) || !Number.isFinite(aperturaTs) || ventaTs < aperturaTs) {
+    throw new Error(
+      'Esta venta es de un turno ya cerrado. Solo se puede anular una venta de la caja que está abierta.'
+    );
+  }
+
+  const cierre = esUser
+    ? await db.get(
+        `
+        SELECT id
+        FROM cierres_caja
+        WHERE usuario_id = ?
+          AND created_at >= ?::timestamptz
+          AND created_at >= ?::timestamptz
+        LIMIT 1
+      `,
+        [vendedor.id, apertura.created_at, ventaFecha]
+      )
+    : await db.get(
+        `
+        SELECT id
+        FROM cierres_caja
+        WHERE created_at >= ?::timestamptz
+          AND created_at >= ?::timestamptz
+          AND (usuario_id IS NOT DISTINCT FROM ?)
+        LIMIT 1
+      `,
+        [apertura.created_at, ventaFecha, apertura.usuario_id ?? null]
+      );
+
+  if (cierre) {
+    throw new Error(
+      'Esta venta ya quedó en un cierre de caja. Solo se puede anular una venta del turno abierto.'
+    );
   }
 }

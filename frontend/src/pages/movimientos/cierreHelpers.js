@@ -98,22 +98,84 @@ const fmtFechaRetiro = (v) => {
 
 const escHtml = (s) => String(s ?? '').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-/** Total del día de milanesas y cigarrillos, solo en el último cierre. */
+/** Contadores del dashboard, solo en el último cierre. */
 export const bloqueTotalesDiaHtml = (detalle) => {
   const data = totalesDiaCierre({ detalle_metodos: detalle })
-  if (!data) return ''
-  const fila = (label, r) => `
-    <div class="totales-dia-row">
-      <span>${label}</span>
-      <strong>${fmtMoney(r.monto)}</strong>
-    </div>
-    <p class="totales-dia-meta">${Number(r.unidades || 0).toLocaleString('es-ES', { maximumFractionDigits: 3 })} u.</p>`
+  if (!data?.items?.length) return ''
+  const filas = data.items
+    .map((item) => {
+      const periodo =
+        item.frecuencia === 'semanal' ? 'semana' : item.frecuencia === 'mensual' ? 'mes' : item.frecuencia === 'diario' ? 'día' : ''
+      const valor = item.soloUnidades
+        ? `${Number(item.unidades || 0).toLocaleString('es-ES', { maximumFractionDigits: 3 })}${
+            item.umbral != null ? ` / ${Number(item.umbral).toLocaleString('es-ES', { maximumFractionDigits: 3 })}` : ''
+          } u.`
+        : fmtMoney(item.monto)
+      const meta = item.soloUnidades
+        ? ''
+        : `<p class="totales-dia-meta">${Number(item.unidades || 0).toLocaleString('es-ES', { maximumFractionDigits: 3 })} u.</p>`
+      return `
+        <div class="totales-dia-row">
+          <span>${escHtml(item.label)}${periodo ? ` <small>(${periodo})</small>` : ''}</span>
+          <strong>${valor}</strong>
+        </div>
+        ${meta}`
+    })
+    .join('')
   return `
     <div class="totales-dia">
-      <p class="totales-dia-title">Total del día</p>
-      <p class="totales-dia-sub">Milanesas y cigarrillos desde las 06:00</p>
-      ${fila('Milanesas', data.milanesas)}
-      ${fila('Cigarrillos', data.cigarrillos)}
+      <p class="totales-dia-title">Contadores</p>
+      <p class="totales-dia-sub">Los mismos del dashboard, al momento de este cierre</p>
+      ${filas}
+    </div>`
+}
+
+/** Detalle de ventas anuladas en el turno, para el PDF del cierre. */
+export const bloqueVentasAnuladasHtml = (detalle) => {
+  const lista = Array.isArray(detalle?.ventas_anuladas) ? detalle.ventas_anuladas : []
+  if (!lista.length) return ''
+  const cards = lista
+    .map((v) => {
+      const lineas = Array.isArray(v.lineas) ? v.lineas : []
+      const productos = lineas
+        .map((l) => {
+          const cant = Number(l.cantidad || 0).toLocaleString('es-ES', { maximumFractionDigits: 3 })
+          const cod = l.codigo ? ` · ${escHtml(l.codigo)}` : ''
+          return `<li><span>${escHtml(l.producto || 'Producto')} × ${cant}${cod}</span><strong>${fmtMoney(l.importe)}</strong></li>`
+        })
+        .join('')
+      const cuandoVenta = fmtFechaRetiro(v.venta_fecha)
+      const cuandoAnula = fmtFechaRetiro(v.anulado_at)
+      const meta = [
+        cuandoVenta ? `Venta ${cuandoVenta}` : '',
+        v.anulado_por ? `Anuló ${escHtml(v.anulado_por)}` : '',
+        cuandoAnula || '',
+        v.vendedor ? `Vendió ${escHtml(v.vendedor)}` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      const efectivo =
+        Number(v.efectivo) > 0.009 ? `<p class="anulada-meta">Efectivo descontado de la caja: ${fmtMoney(v.efectivo)}</p>` : ''
+      const fiado = v.fiado_anulado ? `<p class="anulada-meta">Fiado pendiente anulado</p>` : ''
+      return `
+        <div class="anulada">
+          <div class="anulada-hd">
+            <strong>VENTA Nº ${escHtml(v.numero)}</strong>
+            <strong>${fmtMoney(v.total)}</strong>
+          </div>
+          <p class="anulada-meta">${escHtml(v.metodo || 'Sin método')}</p>
+          ${productos ? `<ul class="anulada-items">${productos}</ul>` : ''}
+          ${efectivo}
+          ${fiado}
+          ${meta ? `<p class="anulada-meta">${meta}</p>` : ''}
+        </div>`
+    })
+    .join('')
+  return `
+    <div class="anuladas">
+      <p class="anuladas-title">Ventas anuladas</p>
+      <p class="anuladas-sub">No suman en este cierre. El stock volvió y el efectivo indicado salió de la caja.</p>
+      ${cards}
     </div>`
 }
 

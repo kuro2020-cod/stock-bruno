@@ -520,6 +520,28 @@ const initDatabase = async () => {
       CREATE INDEX IF NOT EXISTS idx_ingresos_efectivo_fecha ON ingresos_efectivo(fecha DESC)
     `);
 
+    await query(`
+      CREATE TABLE IF NOT EXISTS ventas_anuladas (
+        id SERIAL PRIMARY KEY,
+        numero INTEGER NOT NULL,
+        venta_fecha TIMESTAMP,
+        anulado_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        anulado_por VARCHAR(255),
+        usuario_id INTEGER,
+        vendedor VARCHAR(255),
+        vendedor_usuario_id INTEGER,
+        metodo TEXT,
+        total NUMERIC(14, 2) NOT NULL DEFAULT 0,
+        efectivo NUMERIC(14, 2) NOT NULL DEFAULT 0,
+        fiado_anulado BOOLEAN NOT NULL DEFAULT FALSE,
+        lineas JSONB NOT NULL DEFAULT '[]'::jsonb
+      )
+    `);
+    await query(`
+      CREATE INDEX IF NOT EXISTS idx_ventas_anuladas_anulado_at
+        ON ventas_anuladas(anulado_at DESC)
+    `);
+
     // Fiados: ventas a crédito (no afectan efectivo de caja)
     await query(`
       CREATE TABLE IF NOT EXISTS fiados (

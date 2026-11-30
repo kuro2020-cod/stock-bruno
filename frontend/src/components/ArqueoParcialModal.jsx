@@ -3,6 +3,7 @@ import { X, ClipboardList, RefreshCw } from 'lucide-react'
 import { cierreCajaAPI } from '../services/api'
 import { hoyLocalISO } from '../utils/fechas'
 import { claseMontoNeto, extraRubroCierre, fmtMoney, SUBTITULO_RUBROS_CIERRE } from '../utils/cierreCajaDisplay'
+import VentasAnuladasCierre from './VentasAnuladasCierre'
 
 const labels = {
   efectivo: 'EFECTIVO',
@@ -216,6 +217,10 @@ const ArqueoParcialModal = ({ open, onClose }) => {
                     ))}
                   </ul>
                 </div>
+              )}
+
+              {Array.isArray(resumen?.ventasAnuladas) && resumen.ventasAnuladas.length > 0 && (
+                <VentasAnuladasCierre ventas={resumen.ventasAnuladas} />
               )}
 
               {(listaRetiros.length > 0 || Number(resumen?.totalGeneralRetiros) > 0) && (

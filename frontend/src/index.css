@@ -372,6 +372,7 @@ html.dark :is(main, .modal-panel, [role='dialog'], [role='presentation']) :is(
     [class~='bg-red-50'],
     [class~='bg-red-100'],
     [class~='bg-rose-50'],
+    [class~='bg-rose-50/70'],
     [class~='bg-rose-50/80'],
     [class~='bg-rose-100']
   ) {
@@ -438,8 +439,10 @@ html.dark :is(main, .modal-panel, [role='dialog'], [role='presentation']) :is(
     [class~='text-red-800'],
     [class~='text-red-900'],
     [class~='text-rose-700'],
+    [class~='text-rose-700/80'],
     [class~='text-rose-800'],
-    [class~='text-rose-900']
+    [class~='text-rose-900'],
+    [class~='text-rose-950']
   ) {
   color: rgb(252 165 165) !important; /* red-300 */
 }
@@ -481,6 +484,7 @@ html.dark :is(main, .modal-panel, [role='dialog'], [role='presentation']) :is(
     [class~='border-amber-100'],
     [class~='border-red-100'],
     [class~='border-rose-100'],
+    [class~='border-rose-200'],
     [class~='border-sky-100'],
     [class~='border-blue-100'],
     [class~='border-violet-100'],

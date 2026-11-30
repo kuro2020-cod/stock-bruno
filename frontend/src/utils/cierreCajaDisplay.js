@@ -19,17 +19,53 @@ export const METODOS_PROVEEDOR_ORDEN = ['efectivo', 'transferencia']
 export const fmtMoney = (n) =>
   `$${Number(n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
-/** Totales de milanesas y cigarrillos guardados solo en el último cierre del día. */
+function filaContador(raw, extra = {}) {
+  if (!raw && !extra.label) return null
+  const monto = raw?.monto == null || raw?.monto === '' ? null : Number(raw.monto)
+  return {
+    key: extra.key || raw?.key || extra.label,
+    label: extra.label || raw?.label || '',
+    monto: Number.isFinite(monto) ? monto : null,
+    unidades: Number(raw?.unidades || 0),
+    umbral: raw?.umbral != null ? Number(raw.umbral) : null,
+    soloUnidades: Boolean(raw?.soloUnidades || extra.soloUnidades),
+    frecuencia: raw?.frecuencia || extra.frecuencia || null
+  }
+}
+
+/** Filas de contadores del último cierre. Acepta el formato nuevo y el de solo milanesas/cigarrillos. */
+export function filasTotalesDia(totales) {
+  if (!totales || typeof totales !== 'object') return []
+  if (Array.isArray(totales.items) && totales.items.length) {
+    return totales.items.map((item) => filaContador(item)).filter((item) => item?.label)
+  }
+  const out = []
+  if (totales.cafe_maquina) {
+    out.push(filaContador(totales.cafe_maquina, { key: 'cafe_maquina', label: 'Café máquina', soloUnidades: true }))
+  }
+  if (totales.milanesas) out.push(filaContador(totales.milanesas, { key: 'milanesas', label: 'Milanesas' }))
+  if (totales.cigarrillos) out.push(filaContador(totales.cigarrillos, { key: 'cigarrillos', label: 'Cigarrillos' }))
+  if (Array.isArray(totales.contadores)) {
+    for (const c of totales.contadores) {
+      out.push(filaContador(c, { key: c.key, label: c.label || c.titulo }))
+    }
+  }
+  return out.filter(Boolean)
+}
+
+/** Contadores del dashboard guardados solo en el último cierre del día. */
 export function totalesDiaCierre(cierre) {
   const detalle = parseDetalleMetodosCierre(cierre)
-  const t = detalle?.totales_dia
-  if (!t || typeof t !== 'object') return null
-  const fila = (x) => ({
-    monto: Number(x?.monto || 0),
-    unidades: Number(x?.unidades || 0)
-  })
-  if (!t.milanesas && !t.cigarrillos) return null
-  return { milanesas: fila(t.milanesas), cigarrillos: fila(t.cigarrillos) }
+  const items = filasTotalesDia(detalle?.totales_dia)
+  if (!items.length) return null
+  return { items }
+}
+
+export function ventasAnuladasCierre(cierre) {
+  const detalle = parseDetalleMetodosCierre(cierre)
+  const lista = detalle?.ventas_anuladas
+  if (!Array.isArray(lista) || !lista.length) return null
+  return lista
 }
 
 export function retirosEfectivoCierre(cierre) {

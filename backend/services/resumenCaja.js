@@ -1,5 +1,6 @@
 import db from '../database/db.js';
-import { SQL_CAFE_MAQUINA, getResumenCafeMaquina } from './cafeMaquina.js';
+import { SQL_CAFE_MAQUINA, getContadorCafeMaquinaMes, getResumenCafeMaquina } from './cafeMaquina.js';
+import { listarContadoresDashboard } from './dashboardContadores.js';
 import { getContadorMilanesasJornada, HORA_CORTE_MILANESAS, SQL_MILANESAS } from './milanesas.js';
 import { SQL_SANDWICH_MILANESAS } from './sandwichMilanesas.js';
 import { SQL_ROLLITOS_JAMON_QUESO } from './rollitosJamonQueso.js';
@@ -782,6 +783,52 @@ async function resumenCobrosFiados(periodo, filtro = null) {
   };
 }
 
+function mapVentaAnulada(row) {
+  let lineas = row.lineas;
+  if (typeof lineas === 'string') {
+    try {
+      lineas = JSON.parse(lineas);
+    } catch {
+      lineas = [];
+    }
+  }
+  return {
+    numero: Number(row.numero),
+    venta_fecha: row.venta_fecha,
+    anulado_at: row.anulado_at,
+    anulado_por: row.anulado_por || null,
+    vendedor: row.vendedor || null,
+    metodo: row.metodo || null,
+    total: round2(row.total),
+    efectivo: round2(row.efectivo),
+    fiado_anulado: Boolean(row.fiado_anulado),
+    lineas: Array.isArray(lineas) ? lineas : []
+  };
+}
+
+/** Ventas anuladas durante el turno o el día que se está cerrando. */
+async function resumenVentasAnuladas(periodo, filtro = null) {
+  const cond = condicionPeriodoCaja('a', periodo);
+  const sqlFecha = cond.sql.split('a.fecha').join('a.anulado_at');
+  const params = [...cond.params];
+  let sqlUser = '';
+  if (filtro?.aliases?.length) {
+    sqlUser = ` AND (a.vendedor_usuario_id = ? OR a.vendedor = ANY(?::text[]))`;
+    params.push(filtro.usuarioId, filtro.aliases);
+  }
+  const rows = await db.all(
+    `
+    SELECT numero, venta_fecha, anulado_at, anulado_por, vendedor, metodo, total, efectivo,
+           fiado_anulado, lineas
+    FROM ventas_anuladas a
+    WHERE ${sqlFecha}${sqlUser}
+    ORDER BY a.anulado_at ASC, a.numero ASC
+  `,
+    params
+  );
+  return rows.map(mapVentaAnulada);
+}
+
 /** Detalle persistido en cierre de caja (compatible con registros viejos). */
 export function construirDetalleCierre(
   ventas,
@@ -963,6 +1010,7 @@ export async function getResumenCaja(fecha, options = {}) {
   const desdeUltimoCierre = await resolverDesdeTimestamp(fecha, filtro, aperturaUsuario);
   const periodo = resolverPeriodo(fecha, desdeUltimoCierre, aperturaUsuario);
   const ventas = await resumenVentasPorMetodo(periodo, filtro);
+  const ventasAnuladas = await resumenVentasAnuladas(periodo, filtro);
   const proveedores = await resumenPagosProveedores(periodo, filtro);
   const retirosEfectivo = await resumenRetirosEfectivo(periodo, filtro);
   const ingresosEfectivo = await resumenIngresosEfectivo(periodo, filtro);
@@ -1000,19 +1048,42 @@ export async function getResumenCaja(fecha, options = {}) {
 
   let totalesDia = null;
   if (esUltimoCierreDelDia(fechaCaja, new Date(), HORA_CORTE_MILANESAS)) {
-    const [milanesas, cigarrillos] = await Promise.all([
+    const [milanesas, cigarrillos, cafe, manuales] = await Promise.all([
       getContadorMilanesasJornada(),
-      getContadorCigarrillosJornada()
+      getContadorCigarrillosJornada(),
+      getContadorCafeMaquinaMes(),
+      listarContadoresDashboard({ historialLimit: 1 })
     ]);
-    totalesDia = {
-      milanesas: {
-        monto: round2(milanesas.monto),
-        unidades: milanesas.unidades
+    const milanesasFila = {
+      monto: round2(milanesas.monto),
+      unidades: milanesas.unidades
+    };
+    const cigarrillosFila = {
+      monto: round2(cigarrillos.monto),
+      unidades: cigarrillos.unidades
+    };
+    const items = [
+      {
+        key: 'cafe_maquina',
+        label: 'Café máquina',
+        unidades: cafe.unidades,
+        umbral: cafe.umbral,
+        soloUnidades: true
       },
-      cigarrillos: {
-        monto: round2(cigarrillos.monto),
-        unidades: cigarrillos.unidades
-      }
+      { key: 'milanesas', label: 'Milanesas', ...milanesasFila },
+      { key: 'cigarrillos', label: 'Cigarrillos', ...cigarrillosFila },
+      ...(manuales || []).map((c) => ({
+        key: `contador_${c.id}`,
+        label: c.titulo || c.categoriaNombre,
+        frecuencia: c.frecuencia,
+        monto: round2(c.actual?.monto),
+        unidades: c.actual?.unidades
+      }))
+    ];
+    totalesDia = {
+      milanesas: milanesasFila,
+      cigarrillos: cigarrillosFila,
+      items
     };
   }
 
@@ -1026,6 +1097,7 @@ export async function getResumenCaja(fecha, options = {}) {
     ingresosEfectivo
   );
   if (totalesDia) detalleCierre.totales_dia = totalesDia;
+  if (ventasAnuladas.length) detalleCierre.ventas_anuladas = ventasAnuladas;
 
   return {
     fecha: fechaCaja,
@@ -1044,6 +1116,7 @@ export async function getResumenCaja(fecha, options = {}) {
     ingresosEfectivo,
     cobrosFiados,
     rubros,
+    ventasAnuladas,
     totalesDia,
     cafeMaquina,
     metodos,

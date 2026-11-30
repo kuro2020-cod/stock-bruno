@@ -7,6 +7,7 @@ import { hoyLocalISO } from '../utils/fechas'
 import { claseMontoNeto, extraRubroCierre, SUBTITULO_RUBROS_CIERRE } from '../utils/cierreCajaDisplay'
 import ContadorCafeMaquina from '../components/ContadorCafeMaquina'
 import TotalesDiaCierre from '../components/TotalesDiaCierre'
+import VentasAnuladasCierre from '../components/VentasAnuladasCierre'
 
 const fmtMoney = (n) =>
   `$${Number(n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -584,6 +585,10 @@ const CierreCaja = () => {
               keys={Object.keys(labelsProv)}
               negativo
             />
+
+            {Array.isArray(resumen?.ventasAnuladas) && resumen.ventasAnuladas.length > 0 && (
+              <VentasAnuladasCierre ventas={resumen.ventasAnuladas} />
+            )}
 
             {resumen?.totalesDia && (
               <TotalesDiaCierre totales={resumen.totalesDia} />

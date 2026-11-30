@@ -39,6 +39,14 @@ function precioParaForm(n) {
   return String(n)
 }
 
+function cantidadParaForm(n, unidad) {
+  if (n == null || n === '') return ''
+  const num = Number(String(n).replace(',', '.'))
+  if (!Number.isFinite(num)) return ''
+  if (!esVentaPorMedidaDecimal(unidad)) return String(Math.round(num))
+  return String(num)
+}
+
 function precioANumero(s) {
   const t = String(s ?? '')
     .trim()
@@ -55,8 +63,8 @@ const emptyForm = (codigo = '') => ({
   categoria_id: '',
   precio_compra: '',
   precio_venta: '',
-  stock_actual: 0,
-  stock_minimo: 0,
+  stock_actual: '',
+  stock_minimo: '',
   cantidad_ingreso: '',
   unidad_medida: 'unidad',
   no_controla_stock: false,
@@ -153,8 +161,8 @@ const ProductoModal = ({
         categoria_id: producto.categoria_id || '',
         precio_compra: precioParaForm(producto.precio_compra),
         precio_venta: precioParaForm(producto.precio_venta),
-        stock_actual: producto.stock_actual || 0,
-        stock_minimo: producto.stock_minimo || 0,
+        stock_actual: cantidadParaForm(producto.stock_actual, producto.unidad_medida || 'unidad'),
+        stock_minimo: cantidadParaForm(producto.stock_minimo, producto.unidad_medida || 'unidad'),
         cantidad_ingreso: '',
         unidad_medida: producto.unidad_medida || 'unidad',
         no_controla_stock: productoNoControlaStock(producto),
@@ -408,13 +416,13 @@ const ProductoModal = ({
           precio_venta: precioVenta,
           no_controla_stock: noControla,
           no_verifica_vencimiento: noVerifica,
-          stock_minimo: noControla ? 0 : Number(formData.stock_minimo) || 0,
+          stock_minimo: noControla ? 0 : precioANumero(formData.stock_minimo),
           categoria_id: catId,
           fecha_vencimiento: fechaVenc
         }
         if (producto && camposTocadosRef.current.has('stock_actual')) {
           payload.stock_base = stockBase
-          payload.stock_actual = noControla ? 0 : Number(stock_actual) || 0
+          payload.stock_actual = noControla ? 0 : precioANumero(stock_actual)
         }
         if (producto && noControla && camposTocadosRef.current.has('no_controla_stock')) {
           payload.confirmar_quitar_stock = true
@@ -431,8 +439,8 @@ const ProductoModal = ({
         precio_venta: precioVenta,
         no_controla_stock: noControla,
         no_verifica_vencimiento: noVerifica,
-        stock_actual: noControla ? 0 : Number(formData.stock_actual) || 0,
-        stock_minimo: noControla ? 0 : Number(formData.stock_minimo) || 0,
+        stock_actual: noControla ? 0 : precioANumero(formData.stock_actual),
+        stock_minimo: noControla ? 0 : precioANumero(formData.stock_minimo),
         categoria_id: catId,
         fecha_vencimiento: fechaVenc
       })
@@ -539,6 +547,19 @@ const ProductoModal = ({
         if (value === '' || /^\d*$/.test(value)) {
           return { ...prev, cantidad_ingreso: value }
         }
+        return prev
+      })
+      return
+    }
+    if (name === 'stock_actual' || name === 'stock_minimo') {
+      setFormData((prev) => {
+        const dec = esVentaPorMedidaDecimal(prev.unidad_medida)
+        if (dec) {
+          const v = String(value).replace(',', '.')
+          if (v === '' || /^\d*\.?\d*$/.test(v)) return { ...prev, [name]: v }
+          return prev
+        }
+        if (value === '' || /^\d+$/.test(value)) return { ...prev, [name]: value }
         return prev
       })
       return
@@ -807,10 +828,9 @@ const ProductoModal = ({
                   Stock actual {etiquetaCantidadUnidad(formData.unidad_medida)}
                 </label>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode={esVentaPorMedidaDecimal(formData.unidad_medida) ? 'decimal' : 'numeric'}
                   name="stock_actual"
-                  min={0}
-                  step={esVentaPorMedidaDecimal(formData.unidad_medida) ? '0.001' : '1'}
                   value={formData.stock_actual}
                   onChange={handleChange}
                   disabled={Boolean(formData.no_controla_stock)}
@@ -822,10 +842,9 @@ const ProductoModal = ({
                   Stock mínimo {etiquetaCantidadUnidad(formData.unidad_medida)}
                 </label>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode={esVentaPorMedidaDecimal(formData.unidad_medida) ? 'decimal' : 'numeric'}
                   name="stock_minimo"
-                  min={0}
-                  step={esVentaPorMedidaDecimal(formData.unidad_medida) ? '0.001' : '1'}
                   value={formData.stock_minimo}
                   onChange={handleChange}
                   disabled={Boolean(formData.no_controla_stock)}

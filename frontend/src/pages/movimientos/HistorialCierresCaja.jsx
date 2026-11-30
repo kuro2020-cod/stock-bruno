@@ -11,11 +11,13 @@ import {
   bloqueRubrosHtml,
   bloqueAperturaCajaHtml,
   bloqueRetirosEfectivoHtml,
+  bloqueVentasAnuladasHtml,
   bloqueTotalesDiaHtml,
   formatFechaCaja
 } from './cierreHelpers'
 import { esDetalleCierreV2, claseMontoNeto, extraRubroCierre, lineasRubrosCierre, formatAperturaCajaHora, detalleModificacionesCaja, totalesDiaCierre } from '../../utils/cierreCajaDisplay'
 import TotalesDiaCierre from '../../components/TotalesDiaCierre'
+import VentasAnuladasCierre from '../../components/VentasAnuladasCierre'
 
 const ITEMS_PAGE = 20
 
@@ -135,6 +137,7 @@ const HistorialCierresCaja = () => {
     const rubrosHtml = bloqueRubrosHtml(det)
     const aperturaHtml = bloqueAperturaCajaHtml(det)
     const retirosHtml = bloqueRetirosEfectivoHtml(det)
+    const anuladasHtml = bloqueVentasAnuladasHtml(det)
     const totalesDiaHtml = bloqueTotalesDiaHtml(det)
     const obs = cierre.observaciones
       ? `<div class="obs"><strong>Observaciones</strong><p>${esc(cierre.observaciones)}</p></div>`
@@ -329,6 +332,16 @@ const HistorialCierresCaja = () => {
         .retiros-list li:last-child{border-bottom:none;}
         .retiros-list strong{font-variant-numeric:tabular-nums;color:#9a3412;white-space:nowrap;}
         .retiros-total{margin:8px 0 0;text-align:right;font-size:13px;font-weight:800;color:#9a3412;}
+        .anuladas{margin:16px 0 4px;padding:12px 14px;border:1px solid #fecaca;border-radius:12px;background:#fff1f2;}
+        .anuladas-title{margin:0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#be123c;}
+        .anuladas-sub{margin:2px 0 10px;font-size:11px;color:#64748b;}
+        .anulada{margin:0 0 8px;padding:10px 12px;border:1px solid #fecdd3;border-radius:10px;background:#fff;}
+        .anulada:last-child{margin-bottom:0;}
+        .anulada-hd{display:flex;justify-content:space-between;gap:12px;font-size:14px;color:#881337;}
+        .anulada-meta{margin:2px 0 0;font-size:11px;color:#64748b;}
+        .anulada-items{list-style:none;margin:8px 0 0;padding:0;}
+        .anulada-items li{display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:3px 0;border-top:1px solid #ffe4e6;}
+        .anulada-items strong{font-variant-numeric:tabular-nums;white-space:nowrap;}
         .apertura-mod{
           margin:0 0 8px;
           padding:8px 10px;
@@ -428,6 +441,7 @@ const HistorialCierresCaja = () => {
             ${obs}
             ${aperturaHtml}
             ${totalesDiaHtml}
+            ${anuladasHtml}
             ${retirosHtml}
             <div class="tbl-wrap">
               <table>
@@ -610,6 +624,11 @@ const HistorialCierresCaja = () => {
                   )}
                   {abierto && (
                     <>
+                      {Array.isArray(det.ventas_anuladas) && det.ventas_anuladas.length > 0 && (
+                        <div className="mt-3">
+                          <VentasAnuladasCierre ventas={det.ventas_anuladas} />
+                        </div>
+                      )}
                       {c.observaciones ? (
                         <p className="text-gray-700 text-xs mt-3 italic border-l-2 border-emerald-400 pl-2">
                           {c.observaciones}

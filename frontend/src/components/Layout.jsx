@@ -35,8 +35,9 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
-import { fmtMoney, lineasTotalesCierre, lineasRubrosCierre, extraRubroCierre, claseMontoNeto, datosAperturaCierre, retirosEfectivoCierre, totalesDiaCierre } from '../utils/cierreCajaDisplay'
+import { fmtMoney, lineasTotalesCierre, lineasRubrosCierre, extraRubroCierre, claseMontoNeto, datosAperturaCierre, retirosEfectivoCierre, totalesDiaCierre, ventasAnuladasCierre } from '../utils/cierreCajaDisplay'
 import TotalesDiaCierre from './TotalesDiaCierre'
+import VentasAnuladasCierre from './VentasAnuladasCierre'
 import ArqueoParcialModal from './ArqueoParcialModal'
 import AlertaVencimientos from './AlertaVencimientos'
 import { esAccesoLimitado } from '../utils/acceso'
@@ -171,6 +172,7 @@ const Layout = ({ children }) => {
   const aperturaCierre = datosAperturaCierre(cierreTurno)
   const retirosCierre = retirosEfectivoCierre(cierreTurno)
   const totalesDia = totalesDiaCierre(cierreTurno)
+  const ventasAnuladas = ventasAnuladasCierre(cierreTurno)
 
   const navItemClass = (isActive) => {
     if (cajaBloqueada) {
@@ -449,7 +451,7 @@ const Layout = ({ children }) => {
                   })}
                 </p>
               )}
-              {(totalesCierre.length > 0 || rubrosCierre.length > 0 || aperturaCierre || retirosCierre || totalesDia) && (
+              {(totalesCierre.length > 0 || rubrosCierre.length > 0 || aperturaCierre || retirosCierre || totalesDia || ventasAnuladas) && (
                 <div className="mt-5 text-left rounded-xl border border-slate-200 dark:border-slate-600 bg-slate-50/80 dark:bg-slate-800/80 p-4 space-y-1.5">
                   <p className="text-xs font-bold text-slate-600 dark:text-slate-200 uppercase tracking-wide text-center mb-2">
                     Totales de este turno
@@ -595,6 +597,11 @@ const Layout = ({ children }) => {
                           </div>
                         )
                       })()}
+                    </div>
+                  )}
+                  {ventasAnuladas && (
+                    <div className="pt-2 mt-2 border-t border-slate-200 dark:border-slate-600">
+                      <VentasAnuladasCierre ventas={ventasAnuladas} compact />
                     </div>
                   )}
                   {retirosCierre && (

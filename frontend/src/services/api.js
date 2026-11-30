@@ -104,7 +104,8 @@ export const estadisticasAPI = {
 }
 
 export const ventasAPI = {
-  registrar: (data) => api.post('/ventas', data)
+  registrar: (data) => api.post('/ventas', data),
+  anular: (movimientoIds) => api.post('/ventas/anular', { movimiento_ids: movimientoIds })
 }
 
 export const cafeMaquinaAPI = {
