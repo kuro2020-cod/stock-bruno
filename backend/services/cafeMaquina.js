@@ -86,7 +86,7 @@ function armarResumen({ mes, unidades, movimientos, desdeReinicio = null, cicloL
 /**
  * Montos del ciclo: café suelto, café máquina malo y promo que incluye café.
  */
-async function getDetalleMontosCafe({ desdeTimestamp = null, mesKey = null } = {}) {
+export async function getDetalleMontosCafe({ desdeTimestamp = null, mesKey = null } = {}) {
   const params = [CODIGO_PRODUCTO_REINICIO_CAFE];
   let condFecha;
 

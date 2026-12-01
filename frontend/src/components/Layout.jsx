@@ -35,7 +35,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
-import { fmtMoney, lineasTotalesCierre, lineasRubrosCierre, extraRubroCierre, claseMontoNeto, datosAperturaCierre, retirosEfectivoCierre, totalesDiaCierre, ventasAnuladasCierre } from '../utils/cierreCajaDisplay'
+import { fmtMoney, lineasTotalesCierre, rubrosFueraDeContadores, extraRubroCierre, claseMontoNeto, datosAperturaCierre, retirosEfectivoCierre, totalesDiaCierre, ventasAnuladasCierre } from '../utils/cierreCajaDisplay'
 import TotalesDiaCierre from './TotalesDiaCierre'
 import VentasAnuladasCierre from './VentasAnuladasCierre'
 import ArqueoParcialModal from './ArqueoParcialModal'
@@ -168,7 +168,7 @@ const Layout = ({ children }) => {
       : user?.usuario || 'Usuario'
 
   const totalesCierre = lineasTotalesCierre(cierreTurno)
-  const rubrosCierre = lineasRubrosCierre(cierreTurno)
+  const rubrosCierre = rubrosFueraDeContadores(cierreTurno)
   const aperturaCierre = datosAperturaCierre(cierreTurno)
   const retirosCierre = retirosEfectivoCierre(cierreTurno)
   const totalesDia = totalesDiaCierre(cierreTurno)
@@ -563,40 +563,6 @@ const Layout = ({ children }) => {
                           </div>
                         )
                       })}
-                      {(() => {
-                        const cafeMes = (() => {
-                          try {
-                            const d =
-                              typeof cierreTurno?.detalle_metodos === 'string'
-                                ? JSON.parse(cierreTurno.detalle_metodos)
-                                : cierreTurno?.detalle_metodos
-                            return d?.cafe_maquina_mes || null
-                          } catch {
-                            return null
-                          }
-                        })()
-                        if (!cafeMes) return null
-                        return (
-                          <div
-                            className={`mt-2 rounded-lg border px-2.5 py-2 text-xs ${
-                              cafeMes.exceso
-                                ? 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-500/50 dark:bg-rose-950/50 dark:text-rose-200'
-                                : 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200'
-                            }`}
-                          >
-                            <p className="font-bold uppercase tracking-wide">
-                              Café máquina del mes
-                              {cafeMes.exceso ? ' · Exceso' : ''}
-                            </p>
-                            <p className="tabular-nums font-semibold mt-0.5">
-                              {Number(cafeMes.unidades || 0).toLocaleString('es-ES', {
-                                maximumFractionDigits: 3
-                              })}{' '}
-                              / {Number(cafeMes.umbral || 400).toLocaleString('es-ES')} u.
-                            </p>
-                          </div>
-                        )
-                      })()}
                     </div>
                   )}
                   {ventasAnuladas && (

@@ -1,7 +1,7 @@
 import db from '../database/db.js';
-import { SQL_CAFE_MAQUINA, getContadorCafeMaquinaMes, getResumenCafeMaquina } from './cafeMaquina.js';
+import { SQL_CAFE_MAQUINA, getDetalleMontosCafe, getResumenCafeMaquina } from './cafeMaquina.js';
 import { listarContadoresDashboard } from './dashboardContadores.js';
-import { getContadorMilanesasJornada, HORA_CORTE_MILANESAS, SQL_MILANESAS } from './milanesas.js';
+import { getContadorMilanesasJornada, inicioJornadaMilanesas, HORA_CORTE_MILANESAS, SQL_MILANESAS } from './milanesas.js';
 import { SQL_SANDWICH_MILANESAS } from './sandwichMilanesas.js';
 import { SQL_ROLLITOS_JAMON_QUESO } from './rollitosJamonQueso.js';
 import { getContadorCigarrillosJornada, SQL_CIGARRILLOS } from './cigarrillos.js';
@@ -1048,10 +1048,10 @@ export async function getResumenCaja(fecha, options = {}) {
 
   let totalesDia = null;
   if (esUltimoCierreDelDia(fechaCaja, new Date(), HORA_CORTE_MILANESAS)) {
-    const [milanesas, cigarrillos, cafe, manuales] = await Promise.all([
+    const [milanesas, cigarrillos, cafeDia, manuales] = await Promise.all([
       getContadorMilanesasJornada(),
       getContadorCigarrillosJornada(),
-      getContadorCafeMaquinaMes(),
+      getDetalleMontosCafe({ desdeTimestamp: inicioJornadaMilanesas().toISOString() }),
       listarContadoresDashboard({ historialLimit: 1 })
     ]);
     const milanesasFila = {
@@ -1066,9 +1066,8 @@ export async function getResumenCaja(fecha, options = {}) {
       {
         key: 'cafe_maquina',
         label: 'Café máquina',
-        unidades: cafe.unidades,
-        umbral: cafe.umbral,
-        soloUnidades: true
+        monto: round2(cafeDia.totalCobrado),
+        unidades: null
       },
       { key: 'milanesas', label: 'Milanesas', ...milanesasFila },
       { key: 'cigarrillos', label: 'Cigarrillos', ...cigarrillosFila },

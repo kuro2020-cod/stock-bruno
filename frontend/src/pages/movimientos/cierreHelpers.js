@@ -111,9 +111,10 @@ export const bloqueTotalesDiaHtml = (detalle) => {
             item.umbral != null ? ` / ${Number(item.umbral).toLocaleString('es-ES', { maximumFractionDigits: 3 })}` : ''
           } u.`
         : fmtMoney(item.monto)
-      const meta = item.soloUnidades
-        ? ''
-        : `<p class="totales-dia-meta">${Number(item.unidades || 0).toLocaleString('es-ES', { maximumFractionDigits: 3 })} u.</p>`
+      const meta =
+        item.soloUnidades || item.unidades == null
+          ? ''
+          : `<p class="totales-dia-meta">${Number(item.unidades).toLocaleString('es-ES', { maximumFractionDigits: 3 })} u.</p>`
       return `
         <div class="totales-dia-row">
           <span>${escHtml(item.label)}${periodo ? ` <small>(${periodo})</small>` : ''}</span>

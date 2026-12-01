@@ -51,7 +51,7 @@ export default function TotalesDiaCierre({ totales, compact = false }) {
               </span>
               <span className="text-right">
                 <strong className="tabular-nums">{valorFila(item)}</strong>
-                {!item.soloUnidades && (
+                {!item.soloUnidades && item.unidades != null && (
                   <span className="block text-[11px] text-sky-800/70 dark:text-sky-200/70">
                     {fmtU(item.unidades)} u.
                   </span>

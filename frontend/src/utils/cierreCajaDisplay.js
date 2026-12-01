@@ -26,7 +26,10 @@ function filaContador(raw, extra = {}) {
     key: extra.key || raw?.key || extra.label,
     label: extra.label || raw?.label || '',
     monto: Number.isFinite(monto) ? monto : null,
-    unidades: Number(raw?.unidades || 0),
+    unidades:
+      raw?.unidades == null || raw?.unidades === '' || !Number.isFinite(Number(raw.unidades))
+        ? null
+        : Number(raw.unidades),
     umbral: raw?.umbral != null ? Number(raw.umbral) : null,
     soloUnidades: Boolean(raw?.soloUnidades || extra.soloUnidades),
     frecuencia: raw?.frecuencia || extra.frecuencia || null
@@ -58,7 +61,27 @@ export function totalesDiaCierre(cierre) {
   const detalle = parseDetalleMetodosCierre(cierre)
   const items = filasTotalesDia(detalle?.totales_dia)
   if (!items.length) return null
-  return { items }
+  const cafeRubro = detalle?.rubros?.cafe_maquina
+  const patched = items.map((item) => {
+    if (item.key !== 'cafe_maquina' || !item.soloUnidades) return item
+    return {
+      ...item,
+      soloUnidades: false,
+      monto: Number(cafeRubro?.total || 0),
+      unidades: null,
+      umbral: null
+    }
+  })
+  return { items: patched }
+}
+
+/** Rubros que no están ya en los contadores del último cierre. */
+export function rubrosFueraDeContadores(cierre) {
+  const rubros = lineasRubrosCierre(cierre)
+  const totales = totalesDiaCierre(cierre)
+  if (!totales?.items?.length) return rubros
+  const yaMostrados = new Set(totales.items.map((item) => item.key))
+  return rubros.filter((rubro) => !yaMostrados.has(rubro.key))
 }
 
 export function ventasAnuladasCierre(cierre) {
