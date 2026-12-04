@@ -35,7 +35,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
-import { fmtMoney, lineasTotalesCierre, rubrosFueraDeContadores, extraRubroCierre, claseMontoNeto, datosAperturaCierre, retirosEfectivoCierre, totalesDiaCierre, ventasAnuladasCierre } from '../utils/cierreCajaDisplay'
+import { fmtMoney, lineasTotalesCierre, rubrosFueraDeContadores, extraRubroCierre, claseMontoNeto, datosAperturaCierre, formatFechaHoraCaja, retirosEfectivoCierre, totalesDiaCierre, ventasAnuladasCierre } from '../utils/cierreCajaDisplay'
 import TotalesDiaCierre from './TotalesDiaCierre'
 import VentasAnuladasCierre from './VentasAnuladasCierre'
 import ArqueoParcialModal from './ArqueoParcialModal'
@@ -173,6 +173,7 @@ const Layout = ({ children }) => {
   const retirosCierre = retirosEfectivoCierre(cierreTurno)
   const totalesDia = totalesDiaCierre(cierreTurno)
   const ventasAnuladas = ventasAnuladasCierre(cierreTurno)
+  const horaCierreTurno = formatFechaHoraCaja(cierreTurno?.created_at)
 
   const navItemClass = (isActive) => {
     if (cajaBloqueada) {
@@ -468,7 +469,14 @@ const Layout = ({ children }) => {
                       </p>
                       {aperturaCierre.montoApertura != null && (
                         <div className="flex justify-between gap-3 text-sm">
-                          <span className="text-slate-600 dark:text-slate-300">Apertura de caja</span>
+                          <span className="text-slate-600 dark:text-slate-300">
+                            Apertura de caja
+                            {aperturaCierre.aperturaHora ? (
+                              <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                {aperturaCierre.aperturaHora}
+                              </span>
+                            ) : null}
+                          </span>
                           <span className="font-semibold tabular-nums text-emerald-800 dark:text-emerald-300">
                             {fmtMoney(aperturaCierre.montoApertura)}
                           </span>
@@ -476,7 +484,14 @@ const Layout = ({ children }) => {
                       )}
                       {aperturaCierre.fondoSiguiente != null && (
                         <div className="flex justify-between gap-3 text-sm">
-                          <span className="text-slate-600 dark:text-slate-300">Cierre / fondo dejado</span>
+                          <span className="text-slate-600 dark:text-slate-300">
+                            Cierre / fondo dejado
+                            {horaCierreTurno ? (
+                              <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400">
+                                {horaCierreTurno}
+                              </span>
+                            ) : null}
+                          </span>
                           <span className="font-semibold tabular-nums text-emerald-800 dark:text-emerald-300">
                             {fmtMoney(aperturaCierre.fondoSiguiente)}
                           </span>

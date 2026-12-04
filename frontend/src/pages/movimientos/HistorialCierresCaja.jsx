@@ -15,7 +15,7 @@ import {
   bloqueTotalesDiaHtml,
   formatFechaCaja
 } from './cierreHelpers'
-import { esDetalleCierreV2, claseMontoNeto, extraRubroCierre, lineasRubrosCierre, formatAperturaCajaHora, detalleModificacionesCaja, totalesDiaCierre } from '../../utils/cierreCajaDisplay'
+import { esDetalleCierreV2, claseMontoNeto, extraRubroCierre, lineasRubrosCierre, formatAperturaCajaHora, formatFechaHoraCaja, detalleModificacionesCaja, totalesDiaCierre } from '../../utils/cierreCajaDisplay'
 import TotalesDiaCierre from '../../components/TotalesDiaCierre'
 import VentasAnuladasCierre from '../../components/VentasAnuladasCierre'
 
@@ -668,6 +668,14 @@ const HistorialCierresCaja = () => {
                                   <strong>Apertura de caja:</strong>{' '}
                                   <span className="font-bold tabular-nums">
                                     {formatAperturaCajaHora(det.apertura_caja)}
+                                  </span>
+                                </p>
+                              )}
+                              {formatFechaHoraCaja(c.created_at) && (
+                                <p className="mb-2 text-base sm:text-lg text-emerald-900">
+                                  <strong>Cierre de caja:</strong>{' '}
+                                  <span className="font-bold tabular-nums">
+                                    {formatFechaHoraCaja(c.created_at)}
                                   </span>
                                 </p>
                               )}

@@ -242,8 +242,7 @@ export function lineasRubrosCierre(cierre) {
   return out
 }
 
-export function formatAperturaCajaHora(aperturaCaja) {
-  const raw = aperturaCaja?.apertura_at ?? aperturaCaja?.created_at
+export function formatFechaHoraCaja(raw) {
   if (!raw) return null
   const d = new Date(raw)
   if (Number.isNaN(d.getTime())) return null
@@ -254,6 +253,10 @@ export function formatAperturaCajaHora(aperturaCaja) {
     hour: '2-digit',
     minute: '2-digit'
   })
+}
+
+export function formatAperturaCajaHora(aperturaCaja) {
+  return formatFechaHoraCaja(aperturaCaja?.apertura_at ?? aperturaCaja?.created_at)
 }
 
 /** Cambios de apertura (respecto del fondo anterior) y de cierre (respecto de la apertura). */
