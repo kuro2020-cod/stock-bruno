@@ -29,18 +29,18 @@ export default function VerificarTransferenciaMpModal({
   const [data, setData] = useState(null)
   const [pagina, setPagina] = useState(0)
 
-  const cargar = useCallback(async () => {
-    setLoading(true)
+  const cargar = useCallback(async (silencioso = false) => {
+    if (!silencioso) setLoading(true)
     setError(null)
     try {
       const { data: res } = await mercadopagoAPI.movimientos({
         fecha: hoyLocalISO(),
-        status: 'approved'
+        status: 'todos'
       })
       setData(res)
-      setPagina(0)
+      if (!silencioso) setPagina(0)
     } catch (e) {
-      setData(null)
+      if (!silencioso) setData(null)
       setError(
         e.response?.data?.error ||
           'No se pudieron consultar las transferencias de Mercado Pago'
@@ -52,6 +52,8 @@ export default function VerificarTransferenciaMpModal({
 
   useEffect(() => {
     cargar()
+    const timer = window.setInterval(() => cargar(true), 15000)
+    return () => window.clearInterval(timer)
   }, [cargar])
 
   const movimientos = data?.movimientos || []
@@ -65,7 +67,7 @@ export default function VerificarTransferenciaMpModal({
 
   const esperado = Number(montoEsperado || 0)
   const coincide = movimientos.some(
-    (m) => Math.abs(Number(m.monto || 0) - esperado) <= 0.05
+    (m) => m.estado === 'approved' && Math.abs(Number(m.monto || 0) - esperado) <= 0.05
   )
 
   return (
@@ -112,12 +114,12 @@ export default function VerificarTransferenciaMpModal({
                   Hay al menos una transferencia por el monto esperado
                 </span>
               ) : (
-                'Revisá si ya llegó el pago antes de confirmar la venta'
+                'Revisá si ya llegó el pago antes de confirmar la venta. La lista se actualiza sola.'
               )}
             </p>
             <button
               type="button"
-              onClick={cargar}
+              onClick={() => cargar()}
               disabled={loading || confirming}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-sky-300 text-sky-800 hover:bg-sky-50 disabled:opacity-50"
             >
@@ -160,7 +162,10 @@ export default function VerificarTransferenciaMpModal({
                       }`}
                     >
                       <div className="flex-1 min-w-0">
-                        <p className="text-xs text-gray-500 tabular-nums">{fmtHora(m.fecha)}</p>
+                        <p className="text-xs text-gray-500 tabular-nums">
+                          {fmtHora(m.fecha)}
+                          {m.estado && m.estado !== 'approved' ? ` · ${m.estado_label || m.estado}` : ''}
+                        </p>
                         <p className="text-sm font-medium text-gray-900 truncate">
                           {m.pagador_nombre || m.pagador_email || m.pagador || 'Transferencia recibida'}
                         </p>

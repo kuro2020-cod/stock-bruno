@@ -36,17 +36,17 @@ const MercadoPago = () => {
   const [cuenta, setCuenta] = useState(null)
   const [qrCobro, setQrCobro] = useState(null)
 
-  const cargar = useCallback(async () => {
-    setLoading(true)
+  const cargar = useCallback(async (silencioso = false) => {
+    if (!silencioso) setLoading(true)
     setError(null)
     try {
-      const { data: res } = await mercadopagoAPI.movimientos({ fecha, status: 'approved' })
+      const { data: res } = await mercadopagoAPI.movimientos({ fecha, status: 'todos' })
       setData(res)
       setConfigurado(true)
     } catch (e) {
       const msg = e.response?.data?.error || 'No se pudieron cargar los movimientos de Mercado Pago'
       setError(msg)
-      setData(null)
+      if (!silencioso) setData(null)
       if (e.response?.status === 503 || e.response?.data?.configurado === false) {
         setConfigurado(false)
       }
@@ -84,7 +84,10 @@ const MercadoPago = () => {
 
   useEffect(() => {
     cargar()
-  }, [cargar])
+    if (fecha !== hoyLocalISO()) return undefined
+    const timer = window.setInterval(() => cargar(true), 15000)
+    return () => window.clearInterval(timer)
+  }, [cargar, fecha])
 
   const movimientos = data?.movimientos || []
 
@@ -199,13 +202,18 @@ const MercadoPago = () => {
         </div>
         <button
           type="button"
-          onClick={cargar}
+          onClick={() => cargar()}
           disabled={loading}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-sky-600 text-white text-sm font-semibold hover:bg-sky-700 disabled:opacity-50"
         >
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
           Actualizar
         </button>
+        {fecha === hoyLocalISO() && (
+          <p className="text-xs text-gray-500 sm:ml-auto">
+            La app de Mercado Pago puede mostrar la transferencia antes. Esta lista se actualiza sola cada 15 segundos.
+          </p>
+        )}
       </div>
 
       {error && (

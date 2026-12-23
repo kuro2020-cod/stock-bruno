@@ -256,20 +256,78 @@ function rangoDiaArgentina(fechaISO) {
   const m2 = String(next.getUTCMonth() + 1).padStart(2, '0');
   const d2 = String(next.getUTCDate()).padStart(2, '0');
   const endLocal = `${y2}-${m2}-${d2}T00:00:00.000-03:00`;
-  return { fecha, begin_date: beginLocal, end_date: endLocal };
+  // En el día en curso, NOW corta en este momento. Una fecha de fin a futuro
+  // hace que la búsqueda de Mercado Pago publique las transferencias más tarde.
+  const end_date = fecha === fechaLocalISO() ? 'NOW' : endLocal;
+  return { fecha, begin_date: beginLocal, end_date };
+}
+
+function pareceTransferencia(p) {
+  const op = String(p.operation_type || '');
+  const poi = String(p.point_of_interaction?.type || '');
+  return (
+    op === 'money_transfer' ||
+    op === 'account_fund' ||
+    poi === 'PSP_TRANSFER' ||
+    String(p.payment_type_id || '') === 'bank_transfer'
+  );
+}
+
+function collectorDe(p) {
+  return p?.collector_id ?? p?.collector?.id ?? null;
 }
 
 /** Solo transferencias que llegaron a esta cuenta (no las que enviaste). */
 function esTransferenciaRecibida(p, collectorId) {
-  const op = String(p.operation_type || '');
-  const poi = String(p.point_of_interaction?.type || '');
-  const esTransfer =
-    op === 'money_transfer' ||
-    poi === 'PSP_TRANSFER' ||
-    String(p.payment_type_id || '') === 'bank_transfer';
-  if (!esTransfer) return false;
-  const collector = p.collector_id ?? p.collector?.id;
+  if (!pareceTransferencia(p)) return false;
+  const collector = collectorDe(p);
   return collector != null && String(collector) === String(collectorId);
+}
+
+function estadoVisible(p, status) {
+  const estado = String(p.status || '');
+  if (status === 'approved') return estado === 'approved';
+  if (status === 'pending') return estado === 'pending' || estado === 'in_process';
+  return estado === 'approved' || estado === 'pending' || estado === 'in_process' || estado === 'authorized';
+}
+
+function pagoDelDia(p, fecha) {
+  const ref = p.date_approved || p.date_created;
+  if (!ref) return false;
+  const d = new Date(ref);
+  if (Number.isNaN(d.getTime())) return false;
+  return fechaLocalISO(d) === fecha;
+}
+
+async function buscarPagos({ begin_date, end_date, range, status, token }) {
+  const lim = 50;
+  const todos = [];
+  let offset = 0;
+  let totalApi = null;
+
+  for (let page = 0; page < 20; page += 1) {
+    const params = new URLSearchParams({
+      sort: range,
+      criteria: 'desc',
+      range,
+      begin_date,
+      end_date,
+      limit: String(lim),
+      offset: String(offset)
+    });
+    if (status && status !== 'todos') params.set('status', status);
+
+    const body = await mpJson(`${MP_API}/v1/payments/search?${params}`, { token });
+    const results = Array.isArray(body?.results) ? body.results : [];
+    totalApi = body?.paging?.total ?? totalApi;
+    todos.push(...results);
+    offset += results.length;
+    if (!results.length) break;
+    if (totalApi != null && offset >= totalApi) break;
+    if (totalApi == null && results.length < lim) break;
+  }
+
+  return todos;
 }
 
 function mapTransferencia(p) {
@@ -314,34 +372,35 @@ async function buscarTransferenciasRecibidas({
   token,
   collectorId
 }) {
-  const { begin_date, end_date } = rangoDiaArgentina(fecha);
-  const lim = Math.min(Math.max(Number(limit) || 50, 1), 50);
+  const { fecha: fechaDia, begin_date, end_date } = rangoDiaArgentina(fecha);
+  const statusBusqueda = status === 'approved' || status === 'pending' ? status : 'todos';
+  const [porCreacion, porActualizacion] = await Promise.all([
+    buscarPagos({ begin_date, end_date, range: 'date_created', status: statusBusqueda, token }),
+    buscarPagos({ begin_date, end_date, range: 'date_last_updated', status: statusBusqueda, token })
+  ]);
+
+  const porId = new Map();
+  for (const p of [...porCreacion, ...porActualizacion]) {
+    if (p?.id != null) porId.set(String(p.id), p);
+  }
+
+  const collectorCache = new Map();
   const todos = [];
-  let offset = 0;
-  let totalApi = null;
-
-  for (let page = 0; page < 20; page += 1) {
-    const params = new URLSearchParams({
-      sort: 'date_created',
-      criteria: 'desc',
-      range: 'date_created',
-      begin_date,
-      end_date,
-      limit: String(lim),
-      offset: String(offset)
-    });
-    if (status && status !== 'todos') params.set('status', status);
-
-    const body = await mpJson(`${MP_API}/v1/payments/search?${params}`, { token });
-    const results = Array.isArray(body?.results) ? body.results : [];
-    totalApi = body?.paging?.total ?? totalApi;
-    for (const p of results) {
-      if (esTransferenciaRecibida(p, collectorId)) todos.push(mapTransferencia(p));
+  for (const p of porId.values()) {
+    if (!pareceTransferencia(p) || !estadoVisible(p, statusBusqueda) || !pagoDelDia(p, fechaDia)) continue;
+    let pago = p;
+    if (collectorDe(pago) == null && pago.id != null) {
+      const key = String(pago.id);
+      if (!collectorCache.has(key)) {
+        collectorCache.set(key, mpJson(`${MP_API}/v1/payments/${encodeURIComponent(key)}`, { token }));
+      }
+      try {
+        pago = await collectorCache.get(key);
+      } catch {
+        continue;
+      }
     }
-
-    offset += results.length;
-    if (results.length < lim) break;
-    if (totalApi != null && offset >= totalApi) break;
+    if (esTransferenciaRecibida(pago, collectorId)) todos.push(mapTransferencia(pago));
   }
 
   return todos.sort(
