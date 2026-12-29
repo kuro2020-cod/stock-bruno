@@ -166,8 +166,8 @@ const UsuarioModal = ({ usuario, onClose }) => {
             </select>
             {formData.rol === 'EXTERNO' && (
               <p className="mt-1 text-xs text-slate-500">
-                Sin Ventas también en el local. ADMIN y USER pueden usar el mismo login desde
-                internet: ahí Ventas se oculta sola.
+                Sin Ventas también en el local. ADMIN y USER pueden usar Ventas también desde
+                internet.
               </p>
             )}
           </div>
@@ -185,8 +185,8 @@ const UsuarioModal = ({ usuario, onClose }) => {
                 Permitir ingreso desde internet
               </span>
               <span className="block text-xs text-slate-500 mt-0.5">
-                Si está marcado, este usuario puede entrar por el enlace de ngrok con el mismo
-                usuario y clave. Desde afuera no ve Ventas.
+                Si está marcado, este usuario puede entrar por internet con el mismo usuario y
+                clave, incluido el módulo de Ventas.
               </span>
             </span>
           </label>

@@ -15,14 +15,10 @@ export function esHostExterno() {
 }
 
 export function esAccesoLimitado(user) {
-  return (
-    String(user?.rol || '').toUpperCase() === 'EXTERNO' ||
-    user?.accesoExterno === true ||
-    esHostExterno()
-  )
+  return String(user?.rol || '').toUpperCase() === 'EXTERNO'
 }
 
-/** Inicio según rol. Desde afuera no hay módulo de Ventas. */
+/** Inicio según rol. El rol EXTERNO no usa Ventas. Desde internet el resto sí. */
 export function rutaHome(user) {
   const admin = esRolAdmin(user?.rol)
   if (esAccesoLimitado(user)) return admin ? '/' : '/faltantes'

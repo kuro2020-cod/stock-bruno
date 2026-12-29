@@ -258,7 +258,7 @@ const Layout = ({ children }) => {
               <div className="min-w-0">
                 <h1 className="text-lg font-bold text-white leading-tight truncate">Control de Stock</h1>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  {limitado ? 'Acceso remoto · sin Ventas' : 'Gestión integral'}
+                  {limitado ? 'Sin módulo de Ventas' : 'Gestión integral'}
                 </p>
               </div>
             </div>
@@ -277,11 +277,7 @@ const Layout = ({ children }) => {
                     : 'badge-user'
               }`}
             >
-              {user?.rol === 'EXTERNO'
-                ? 'EXTERNO'
-                : limitado
-                  ? `${rolVisible(user?.rol)} · remoto`
-                  : rolVisible(user?.rol)}
+              {user?.rol === 'EXTERNO' ? 'EXTERNO' : rolVisible(user?.rol)}
             </span>
             {cajaBloqueada && (
               <p className="mt-2 text-[10px] font-bold uppercase tracking-wide text-amber-300 bg-amber-500/20 border border-amber-400/30 px-2 py-1 rounded-lg">
