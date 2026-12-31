@@ -38,6 +38,9 @@ export async function reprogramarReporteFaltantesCron() {
     job = null;
   }
 
+  // En Vercel el envío lo hace Vercel Cron (/api/cron/reporte-faltantes); no hay proceso permanente.
+  if (process.env.VERCEL) return;
+
   const config = await ConfigReporteFaltantes.get();
   const expr = cronExprDesdeHora(config.hora_envio);
 

@@ -31,6 +31,7 @@ import reporteFaltantesRoutes from './routes/reporteFaltantes.js';
 import pedidosRoutes from './routes/pedidos.js';
 import asistenteRoutes from './routes/asistente.js';
 import authRoutes from './routes/auth.js';
+import cronRoutes from './routes/cron.js';
 import { authenticate, requireAdmin } from './middleware/auth.js';
 import db, { ensureInitialized } from './database/db.js';
 import { iniciarReporteFaltantesCron } from './services/reporteFaltantesCron.js';
@@ -57,6 +58,31 @@ app.use('/api', (req, res, next) => {
   res.set('Expires', '0');
   next();
 });
+
+// En Vercel (serverless) no hay proceso permanente: se exporta la app y la base
+// se inicializa una sola vez por instancia, antes de atender cada pedido.
+const esServerless = Boolean(process.env.VERCEL);
+if (esServerless) {
+  let initPromise = null;
+  app.use('/api', async (req, res, next) => {
+    try {
+      if (!initPromise) {
+        initPromise = ensureInitialized().catch((err) => {
+          initPromise = null;
+          throw err;
+        });
+      }
+      await initPromise;
+      next();
+    } catch (err) {
+      console.error('Error al inicializar la base de datos:', err);
+      res.status(503).json({ error: 'No se pudo conectar con la base de datos' });
+    }
+  });
+}
+
+// Cron de Vercel (protegido por CRON_SECRET, sin login de usuario)
+app.use('/api/cron', cronRoutes);
 
 // Routes (login público; el resto requiere JWT salvo /health)
 app.use('/api/auth', authRoutes);
@@ -157,7 +183,9 @@ const startServer = async () => {
   }
 };
 
-startServer();
+if (!esServerless) startServer();
+
+export default app;
 
 // Cerrar conexión a la base de datos al terminar
 process.on('SIGINT', async () => {

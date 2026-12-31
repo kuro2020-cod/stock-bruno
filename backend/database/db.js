@@ -6,18 +6,31 @@ dotenv.config();
 const { Pool } = pkg;
 
 // Configuración de la conexión a PostgreSQL
-const poolConfig = {
-  host: process.env.DB_HOST || 'localhost',
-  port: parseInt(process.env.DB_PORT) || 5432,
-  database: process.env.DB_NAME || 'stock',
-  user: process.env.DB_USER || 'postgres',
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
-};
+// En la nube (Neon) se usa DATABASE_URL (preferir la URL "pooled", host con -pooler).
+// En local se siguen usando DB_HOST, DB_PORT, DB_NAME, DB_USER y DB_PASSWORD.
+const databaseUrl = String(process.env.DATABASE_URL || '').trim();
+const enNube = Boolean(databaseUrl) || Boolean(process.env.VERCEL);
 
-// Solo añadir password si está configurado
-if (process.env.DB_PASSWORD) {
+const poolConfig = databaseUrl
+  ? {
+      connectionString: databaseUrl,
+      // Neon exige SSL. PGSSLMODE=disable solo para pruebas locales.
+      ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: true },
+    }
+  : {
+      host: process.env.DB_HOST || 'localhost',
+      port: parseInt(process.env.DB_PORT) || 5432,
+      database: process.env.DB_NAME || 'stock',
+      user: process.env.DB_USER || 'postgres',
+    };
+
+// Pocas conexiones por instancia: en serverless cada instancia abre su propio pool.
+poolConfig.max = enNube ? 3 : 20;
+poolConfig.idleTimeoutMillis = 30000;
+poolConfig.connectionTimeoutMillis = enNube ? 10000 : 2000;
+
+// Solo añadir password si está configurado (conexión local)
+if (!databaseUrl && process.env.DB_PASSWORD) {
   poolConfig.password = process.env.DB_PASSWORD;
 }
 

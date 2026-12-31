@@ -18,3 +18,5 @@ scripts/tunel-config.txt
 scripts/tunel-url.txt
 scripts/tunel.log
 scripts/servidor.log
+
+.vercel/
