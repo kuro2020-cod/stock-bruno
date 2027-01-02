@@ -65,7 +65,11 @@ export class AperturaCaja {
     return mapRow(row);
   }
 
-  /** Último fondo dejado para el siguiente turno (apertura ya cerrada). */
+  /**
+   * Último fondo dejado para el siguiente turno (apertura ya cerrada).
+   * El id del cierre refleja el orden real: las marcas de tiempo sin zona pueden
+   * mezclar hora de Argentina y UTC (por ejemplo, en conexiones agrupadas de Neon).
+   */
   static async getFondoSugerido() {
     const row = await db.get(
       `
@@ -73,7 +77,9 @@ export class AperturaCaja {
       FROM aperturas_caja
       WHERE abierta = FALSE
         AND fondo_siguiente IS NOT NULL
-      ORDER BY COALESCE(cerrado_at, created_at) DESC, id DESC
+      ORDER BY cierre_id DESC NULLS LAST,
+               COALESCE(cerrado_at, created_at) DESC,
+               id DESC
       LIMIT 1
     `
     );
